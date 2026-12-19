@@ -53,7 +53,10 @@ find "$STAGING" -maxdepth 1 -type f -mmin "+$KEEP_MINUTES" -delete 2>/dev/null
 # format, so a click picks a window and a drag still draws a region.
 window_boxes() {
   local active
-  active=$(hyprctl monitors -j | jq -r '[.[] | .activeWorkspace.id, .specialWorkspace.id] | map(select(. != 0)) | join(",")')
+  # Hyprland leaves .id out of an empty specialWorkspace (older builds sent
+  # 0), so keep only real numeric ids: one null used to fail the whole jq
+  # below, and no boxes at all made slurp exit on the blank line.
+  active=$(hyprctl monitors -j | jq -r '[.[] | .activeWorkspace.id, .specialWorkspace.id] | map(select(type == "number" and . != 0)) | join(",")')
   # KIRINUKI_IGNORE_CLASSES: space-separated window classes never offered as
   # boxes, e.g. an app's invisible always-mapped overlay window.
   hyprctl clients -j | jq -r --arg ws "$active" --arg ignore "${KIRINUKI_IGNORE_CLASSES:-}" '
@@ -248,8 +251,10 @@ case "$MODE" in
     geom=""
     ;;
   region) geom=$(slurp 2>/dev/null) ;;
-  windows) geom=$(slurp -r <<<"$boxes" 2>/dev/null) ;;
-  smart) geom=$(slurp -o <<<"$boxes" 2>/dev/null) ;;
+  # printf, not <<<: a here-string adds a newline, and slurp rejects an
+  # empty line as "invalid box format" -- with no windows it must get nothing.
+  windows) geom=$(printf '%s' "$boxes" | slurp -r 2>/dev/null) ;;
+  smart) geom=$(printf '%s' "$boxes" | slurp -o 2>/dev/null) ;;
 esac
 
 if [[ -n $picker ]]; then kill "$picker" 2>/dev/null; picker=""; fi
